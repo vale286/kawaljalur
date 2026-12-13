@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic';
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { RISK_META, formatIsoToWib } from '@/lib/format';
+import { readLocalDecisions, readLocalShipments } from '@/lib/local-store';
 import { parseMagmaDateTimeMs } from '@/lib/rules';
 import type {
   DecisionLogRecord,
@@ -39,6 +40,7 @@ const MapCanvas = dynamic(() => import('./MapCanvas').then((m) => m.MapCanvas), 
 interface OverviewPayload {
   source: string;
   disclaimer: string;
+  storageMode: 'sqlite' | 'localStorage';
   serverTime: string;
   zoneUpdatedAt: string | null;
   samplingStats: { total: number; completed: number };
@@ -139,13 +141,18 @@ export function KawalJalurApp() {
       }
       const ovData = (await ovRes.json()) as OverviewPayload;
       setOverview(ovData);
-      if (shpRes.ok) {
-        const sData = (await shpRes.json()) as { shipments: ShipmentRecord[] };
-        setShipments(sData.shipments || []);
-      }
-      if (decRes.ok) {
-        const dData = (await decRes.json()) as { logs: DecisionLogRecord[] };
-        setLogs(dData.logs || []);
+      if (ovData.storageMode === 'localStorage') {
+        setShipments(readLocalShipments());
+        setLogs(readLocalDecisions());
+      } else {
+        if (shpRes.ok) {
+          const sData = (await shpRes.json()) as { shipments: ShipmentRecord[] };
+          setShipments(sData.shipments || []);
+        }
+        if (decRes.ok) {
+          const dData = (await decRes.json()) as { logs: DecisionLogRecord[] };
+          setLogs(dData.logs || []);
+        }
       }
       setLoadError(null);
     } catch (err) {
@@ -420,7 +427,7 @@ export function KawalJalurApp() {
           <span className="truncate">
             {loadError
               ? `Gagal memuat API lokal: ${loadError}`
-              : `Mode cache/data lama aktif (diambil: ${formatIsoToWib(latestFetchIso)}): ${apiErrors[0]}`}
+              : `Bukan data terkini (diambil: ${formatIsoToWib(latestFetchIso)}): ${apiErrors[0]}`}
           </span>
         </div>
       )}
@@ -557,6 +564,7 @@ export function KawalJalurApp() {
         {activeTab === 'simulasi' && (
           <aside className="hidden md:flex absolute top-3 left-3 bottom-3 z-20 w-[370px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <SimulationJourneyPanel
+              storageMode={overview?.storageMode ?? 'sqlite'}
               routes={overview?.routes || []}
               selectedCorridorId={simCorridorId}
               selectedRoute={selectedRoute}
@@ -674,6 +682,7 @@ export function KawalJalurApp() {
           <div className="flex-1 overflow-y-auto p-3 kj-scrollbar">
             {activeTab === 'simulasi' ? (
               <SimulationJourneyPanel
+                storageMode={overview?.storageMode ?? 'sqlite'}
                 routes={overview?.routes || []}
                 selectedCorridorId={simCorridorId}
                 selectedRoute={selectedRoute}
@@ -856,6 +865,7 @@ export function KawalJalurApp() {
 
       <DispatchModal
         open={dispatchOpen}
+        storageMode={overview?.storageMode ?? 'sqlite'}
         username={overview?.session?.username ?? null}
         routes={overview?.routes || []}
         selectedRouteId={selectedRouteId}

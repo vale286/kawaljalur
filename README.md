@@ -48,7 +48,7 @@ Seluruh permintaan endpoint `/api/v2/*` dijalankan **hanya dari server** menggun
 | Cek zona bahaya per titik sampel | `GET /api/public/geohazard/my-location` | Dihitung sekali tiap ±2 km, jeda ≥ 3 detik, disimpan |
 | Layer peta WMS, legenda, info fitur | `GET /api/public/geohazard/map-layer/wms` | Publik tanpa token, hanya ubin terlihat (`updateWhenIdle`) |
 
-Jika pengambilan langsung ke API MAGMA gagal atau token kedaluwarsa/ditolak (termasuk pada server baru), aplikasi tetap terbuka menggunakan cache SQLite terakhir (`/app/data/sqlite/kawaljalur.db`) atau cadangan awal yang sudah diisi sebelumnya (`data/cache-seed/magma-cache-seed.json`) sambil menandai status data lama beserta waktu pengambilan aslinya.
+Jika pengambilan langsung ke API MAGMA gagal atau token kedaluwarsa/ditolak (termasuk pada server baru atau deployment serverless), aplikasi tetap terbuka menggunakan cache SQLite/memori terakhir atau snapshot resmi pada `data/snapshot/` dan menandai status **"bukan data terkini"** beserta waktu pengambilan aslinya.
 
 ## Variabel Environment
 
@@ -56,6 +56,7 @@ Lihat [`.env.example`](./.env.example). Variabel yang digunakan:
 
 - `MAGMA_APP_ID`: App ID kredensial API MAGMA.
 - `MAGMA_SECRET_KEY`: Secret Key kredensial API MAGMA.
+- `MAGMA_TOKEN`: Token Bearer MAGMA di environment variable server (opsional jika menggunakan file `token.json`).
 - `DEMO_DISPATCHER_USER`: Nama pengguna dispatcher untuk menyimpan shipment dan keputusan.
 - `DEMO_DISPATCHER_PASSWORD`: Kata sandi dispatcher.
 - `SESSION_SECRET`: String acak penandatangan cookie sesi.
@@ -84,7 +85,15 @@ Jika ingin memperbarui geometri atau titik sampel zona koridor:
 npm run sample-corridors
 ```
 
-### Produksi (Ubuntu VPS dengan Docker Compose dan Caddy HTTPS)
+### Demo Publik Cepat (Vercel)
+
+Vercel dipakai agar demo cepat diakses publik; alternatif open source: Docker + Caddy di VPS.
+
+- Atur environment variable di Vercel: `MAGMA_TOKEN`, `DEMO_DISPATCHER_USER`, `DEMO_DISPATCHER_PASSWORD`, dan `SESSION_SECRET`.
+- Pada lingkungan serverless Vercel, SQLite tidak dimuat. Jika token ditolak/kedaluwarsa, aplikasi otomatis membaca snapshot pada `data/snapshot/` dan menandai data sebagai **"bukan data terkini"** beserta waktu pengambilannya.
+- Shipment dan log keputusan pada Vercel disimpan di `localStorage` browser (*tersimpan di perangkat ini*), dengan fitur ekspor CSV dan salin catatan WhatsApp tetap berjalan penuh.
+
+### Alternatif Open Source (Ubuntu VPS dengan Docker Compose dan Caddy HTTPS)
 
 1. Siapkan `.env` (berisi variabel kredensial dan `KAWALJALUR_DOMAIN`) dan salin `token.json` ke folder `./secrets/token.json` di direktori proyek server (mis. `/opt/kawaljalur/secrets/token.json`). Pastikan file dapat dibaca oleh container (`chmod 644 secrets/token.json`).
 2. Jalankan layanan aplikasi dan Caddy HTTPS:

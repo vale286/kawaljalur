@@ -26,6 +26,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/data/corridors ./data/corridors
+COPY --from=builder /app/data/snapshot ./data/snapshot
 COPY --from=builder /app/data/cache-seed ./data/cache-seed
 
 RUN mkdir -p /app/data/sqlite /app/secrets && chown -R nextjs:nodejs /app/data /app/secrets
