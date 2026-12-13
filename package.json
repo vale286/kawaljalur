@@ -2,6 +2,9 @@
   "name": "kawaljalur",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "description": "KawalJalur - Sistem dukungan keputusan rute logistik barang penting dan BPBD berbasis data kebencanaan MAGMA Indonesia (PVMBG).",
   "scripts": {
     "dev": "next dev",
@@ -34,5 +37,8 @@
     "@types/sanitize-html": "^2.16.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "htmlparser2": "10.0.0"
   }
 }

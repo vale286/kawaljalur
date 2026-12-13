@@ -20,10 +20,14 @@ export function getDb(): DatabaseSyncType {
   const dir = path.dirname(sqliteDbPath);
   fs.mkdirSync(dir, { recursive: true });
 
-  // Dynamic require agar bundler Vercel tidak memuat node:sqlite
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
-  const db = new DatabaseSync(sqliteDbPath);
+  const sqliteMod = process.getBuiltinModule?.('node:sqlite') as
+    | typeof import('node:sqlite')
+    | undefined;
+  if (!sqliteMod?.DatabaseSync) {
+    throw new Error('Modul bawaan node:sqlite tidak tersedia pada runtime Node.js ini.');
+  }
+
+  const db = new sqliteMod.DatabaseSync(sqliteDbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 5000;

@@ -5,6 +5,7 @@ import { isSqliteEnabled } from '@/lib/db';
 import { getMagmaSnapshot } from '@/lib/magma-client';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   try {

@@ -10,6 +10,7 @@ import type { DecisionAction, DecisionLogRecord } from '@/lib/types';
 const VALID_ACTIONS: DecisionAction[] = ['berangkat', 'ganti_rute', 'tunda'];
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 function csvCell(value: string): string {
   const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;

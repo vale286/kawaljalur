@@ -59,6 +59,9 @@ interface SnapshotFile {
 
 const memoryCache = new Map<EndpointKey, CacheRow>();
 const snapshotMemo = new Map<EndpointKey, CacheRow | null>();
+const fallbackCooldown = new Map<EndpointKey, { untilMs: number; error: string }>();
+const FALLBACK_COOLDOWN_MS = 2 * 60 * 1000;
+const MAGMA_FETCH_TIMEOUT_MS = 4000;
 
 function readStoredToken(): { token: string | null; reason: string | null } {
   const { magmaToken, tokenPath } = getServerEnv();
@@ -235,6 +238,11 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
     return buildFallbackResult<T>(key, cfg.endpoint, cached, reason || 'Token tidak tersedia.');
   }
 
+  const cooldown = fallbackCooldown.get(key);
+  if (cooldown && nowMs < cooldown.untilMs) {
+    return buildFallbackResult<T>(key, cfg.endpoint, cached, cooldown.error);
+  }
+
   try {
     const res = await fetch(`${BASE_URL}${cfg.endpoint}`, {
       method: 'GET',
@@ -243,6 +251,7 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
         Authorization: `Bearer ${token}`,
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(MAGMA_FETCH_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -257,14 +266,12 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
         const retryAfter = res.headers.get('retry-after');
         if (retryAfter) msg = `${msg} (Retry-After ${retryAfter}s)`;
       }
-      return buildFallbackResult<T>(
-        key,
-        cfg.endpoint,
-        cached,
-        `Gagal mengambil data langsung (${msg}).`
-      );
+      const errText = `Gagal mengambil data langsung (${msg}).`;
+      fallbackCooldown.set(key, { untilMs: Date.now() + FALLBACK_COOLDOWN_MS, error: errText });
+      return buildFallbackResult<T>(key, cfg.endpoint, cached, errText);
     }
 
+    fallbackCooldown.delete(key);
     const rawJson = await res.json();
     const cleaned = sanitizePayload<T>(key, rawJson);
     const fetchedAt = new Date().toISOString();
@@ -287,12 +294,9 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : 'Koneksi ke API MAGMA gagal';
-    return buildFallbackResult<T>(
-      key,
-      cfg.endpoint,
-      cached,
-      `Gagal terhubung ke API MAGMA (${errMsg}).`
-    );
+    const errText = `Gagal terhubung ke API MAGMA (${errMsg}).`;
+    fallbackCooldown.set(key, { untilMs: Date.now() + FALLBACK_COOLDOWN_MS, error: errText });
+    return buildFallbackResult<T>(key, cfg.endpoint, cached, errText);
   }
 }
 

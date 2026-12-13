@@ -137,7 +137,14 @@ export function KawalJalurApp() {
       ]);
 
       if (!ovRes.ok) {
-        throw new Error(`HTTP ${ovRes.status}`);
+        let serverDetail = '';
+        try {
+          const errJson = (await ovRes.json()) as { error?: string };
+          if (errJson?.error) serverDetail = `: ${errJson.error}`;
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(`HTTP ${ovRes.status}${serverDetail}`);
       }
       const ovData = (await ovRes.json()) as OverviewPayload;
       setOverview(ovData);

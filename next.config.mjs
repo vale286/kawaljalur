@@ -1,10 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ['node:sqlite', 'sanitize-html'],
+  outputFileTracingIncludes: {
+    '/api/**': ['./data/corridors/**', './data/snapshot/**'],
+  },
   images: {
     unoptimized: true,
   },
 };
 
 export default nextConfig;
-
