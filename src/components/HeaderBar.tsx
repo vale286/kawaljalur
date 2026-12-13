@@ -118,7 +118,7 @@ export function HeaderBar({
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-200" />
             )}
             <span>
-              {anyStale || anyExpired ? 'Data lama/parsial · ' : 'Sinkron: '}
+              {anyStale || anyExpired ? 'Bukan data terkini · ' : 'Sinkron: '}
               {formatIsoToWib(lastFetchedIso)}
             </span>
           </div>

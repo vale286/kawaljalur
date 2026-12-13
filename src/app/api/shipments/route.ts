@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveSession } from '@/lib/auth';
-import { getDb } from '@/lib/db';
+import { getDb, isSqliteEnabled } from '@/lib/db';
 import type { ShipmentRecord } from '@/lib/types';
 
 const VALID_ROUTES_BY_CORRIDOR: Record<string, string[]> = {
@@ -13,6 +13,10 @@ const VALID_ROUTES_BY_CORRIDOR: Record<string, string[]> = {
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  if (!isSqliteEnabled()) {
+    return NextResponse.json({ storageMode: 'localStorage', shipments: [] });
+  }
+
   const db = getDb();
   const rows = db
     .prepare(
@@ -40,7 +44,7 @@ export async function GET() {
     createdAt: r.created_at,
   }));
 
-  return NextResponse.json({ shipments });
+  return NextResponse.json({ storageMode: 'sqlite', shipments });
 }
 
 export async function POST(request: NextRequest) {
@@ -95,20 +99,24 @@ export async function POST(request: NextRequest) {
     createdAt: new Date().toISOString(),
   };
 
-  const db = getDb();
-  db.prepare(
-    'INSERT INTO shipments (id, corridor_id, route_id, cargo_type, departure_at, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(
-    record.id,
-    record.corridorId,
-    record.routeId,
-    record.cargoType,
-    record.departureAt,
-    record.notes,
-    record.createdBy,
-    record.createdAt
+  if (isSqliteEnabled()) {
+    const db = getDb();
+    db.prepare(
+      'INSERT INTO shipments (id, corridor_id, route_id, cargo_type, departure_at, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      record.id,
+      record.corridorId,
+      record.routeId,
+      record.cargoType,
+      record.departureAt,
+      record.notes,
+      record.createdBy,
+      record.createdAt
+    );
+  }
+
+  return NextResponse.json(
+    { shipment: record, storageMode: isSqliteEnabled() ? 'sqlite' : 'localStorage' },
+    { status: 201 }
   );
-
-  return NextResponse.json({ shipment: record }, { status: 201 });
 }
-

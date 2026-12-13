@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getDb } from './db';
+import { getDb, isSqliteEnabled } from './db';
 import { getServerEnv } from './env';
 import { sanitizeApiHtml, stripHtmlToText } from './sanitize';
 import type {
@@ -16,18 +16,22 @@ const BASE_URL = 'https://vsi.esdm.go.id/data';
 export const CACHE_CONFIG = {
   volcano_list: {
     endpoint: '/api/v2/volcano/list',
+    snapshotFile: 'volcano-list.json',
     ttlMs: 10 * 60 * 1000,
   },
   volcano_var: {
     endpoint: '/api/v2/volcano/var',
+    snapshotFile: 'volcano-var.json',
     ttlMs: 15 * 60 * 1000,
   },
   earthquake: {
     endpoint: '/api/v2/earthquake-tsunami',
+    snapshotFile: 'earthquake.json',
     ttlMs: 30 * 60 * 1000,
   },
   ground_movement: {
     endpoint: '/api/v2/ground-movement',
+    snapshotFile: 'ground-movement.json',
     ttlMs: 30 * 60 * 1000,
   },
 } as const;
@@ -39,10 +43,34 @@ interface StoredTokenInfo {
   expired_at?: string | null;
 }
 
+interface CacheRow {
+  endpoint_key: string;
+  payload_json: string;
+  fetched_at: string;
+  expires_at: string;
+}
+
+interface SnapshotFile {
+  endpoint?: string;
+  fetchedAt?: string;
+  expiresAt?: string;
+  payload?: unknown;
+}
+
+const memoryCache = new Map<EndpointKey, CacheRow>();
+const snapshotMemo = new Map<EndpointKey, CacheRow | null>();
+
 function readStoredToken(): { token: string | null; reason: string | null } {
-  const { tokenPath } = getServerEnv();
+  const { magmaToken, tokenPath } = getServerEnv();
+
+  // 1. Prioritaskan env MAGMA_TOKEN di server (Vercel / VPS)
+  if (magmaToken && magmaToken.trim().length > 0) {
+    return { token: magmaToken.trim(), reason: null };
+  }
+
+  // 2. Fallback ke file token.json lokal
   if (!fs.existsSync(tokenPath)) {
-    return { token: null, reason: 'File token.json tidak ditemukan di server.' };
+    return { token: null, reason: 'Env MAGMA_TOKEN dan file token.json tidak tersedia di server.' };
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(tokenPath, 'utf8')) as StoredTokenInfo;
@@ -55,7 +83,7 @@ function readStoredToken(): { token: string | null; reason: string | null } {
       if (!Number.isNaN(dayStart) && Date.now() >= dayStart + 24 * 60 * 60 * 1000) {
         return {
           token: null,
-          reason: `Token tersimpan kedaluwarsa (expired_at: ${parsed.expired_at}). Perbarui token secara manual tanpa auto-login berulang.`,
+          reason: `Token tersimpan kedaluwarsa (expired_at: ${parsed.expired_at}). Tidak login ulang otomatis.`,
         };
       }
     }
@@ -94,47 +122,61 @@ function sanitizePayload<T>(key: EndpointKey, raw: unknown): T {
   return raw as T;
 }
 
-interface CacheRow {
-  endpoint_key: string;
-  payload_json: string;
-  fetched_at: string;
-  expires_at: string;
-}
+function readSnapshotRow(key: EndpointKey): CacheRow | null {
+  if (snapshotMemo.has(key)) {
+    return snapshotMemo.get(key) ?? null;
+  }
 
-interface SeedEntry {
-  endpoint: string;
-  fetchedAt: string;
-  expiresAt: string;
-  payload: unknown;
-}
+  const cfg = CACHE_CONFIG[key];
+  const snapPath = path.join(process.cwd(), 'data', 'snapshot', cfg.snapshotFile);
+  let row: CacheRow | null = null;
 
-interface SeedFile {
-  endpoints?: Record<string, SeedEntry>;
-}
-
-let cachedSeedFile: SeedFile | null | undefined;
-
-function readSeedCacheRow(key: EndpointKey): CacheRow | null {
-  if (cachedSeedFile === undefined) {
-    const seedPath = path.join(process.cwd(), 'data', 'cache-seed', 'magma-cache-seed.json');
-    if (fs.existsSync(seedPath)) {
-      try {
-        cachedSeedFile = JSON.parse(fs.readFileSync(seedPath, 'utf8')) as SeedFile;
-      } catch {
-        cachedSeedFile = null;
+  if (fs.existsSync(snapPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(snapPath, 'utf8')) as SnapshotFile;
+      if (parsed && parsed.payload && parsed.fetchedAt) {
+        row = {
+          endpoint_key: key,
+          payload_json: JSON.stringify(sanitizePayload(key, parsed.payload)),
+          fetched_at: parsed.fetchedAt,
+          expires_at: parsed.expiresAt || parsed.fetchedAt,
+        };
       }
-    } else {
-      cachedSeedFile = null;
+    } catch {
+      row = null;
     }
   }
-  const entry = cachedSeedFile?.endpoints?.[key];
-  if (!entry || !entry.payload) return null;
-  return {
-    endpoint_key: key,
-    payload_json: JSON.stringify(sanitizePayload(key, entry.payload)),
-    fetched_at: entry.fetchedAt,
-    expires_at: entry.expiresAt,
-  };
+
+  snapshotMemo.set(key, row);
+  return row;
+}
+
+function readCachedRow(key: EndpointKey): CacheRow | undefined {
+  if (!isSqliteEnabled()) {
+    return memoryCache.get(key);
+  }
+  const db = getDb();
+  return db
+    .prepare(
+      'SELECT endpoint_key, payload_json, fetched_at, expires_at FROM api_cache WHERE endpoint_key = ?'
+    )
+    .get(key) as CacheRow | undefined;
+}
+
+function writeCachedRow(key: EndpointKey, payloadJson: string, fetchedAt: string, expiresAt: string) {
+  if (!isSqliteEnabled()) {
+    memoryCache.set(key, {
+      endpoint_key: key,
+      payload_json: payloadJson,
+      fetched_at: fetchedAt,
+      expires_at: expiresAt,
+    });
+    return;
+  }
+  const db = getDb();
+  db.prepare(
+    'INSERT OR REPLACE INTO api_cache (endpoint_key, payload_json, fetched_at, expires_at) VALUES (?, ?, ?, ?)'
+  ).run(key, payloadJson, fetchedAt, expiresAt);
 }
 
 function buildFallbackResult<T>(
@@ -143,7 +185,7 @@ function buildFallbackResult<T>(
   cached: CacheRow | undefined,
   errorMsg: string
 ): CachedResult<T> {
-  const fallbackRow = cached || readSeedCacheRow(key);
+  const fallbackRow = cached || readSnapshotRow(key);
   return {
     data: fallbackRow ? (JSON.parse(fallbackRow.payload_json) as T) : null,
     meta: {
@@ -154,7 +196,7 @@ function buildFallbackResult<T>(
       stale: Boolean(fallbackRow),
       expired: true,
       source: 'MAGMA Indonesia, PVMBG',
-      error: errorMsg,
+      error: fallbackRow ? `Menggunakan snapshot/cache (bukan data terkini): ${errorMsg}` : errorMsg,
     },
   };
 }
@@ -166,12 +208,8 @@ export interface CachedResult<T> {
 
 async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
   const cfg = CACHE_CONFIG[key];
-  const db = getDb();
   const nowMs = Date.now();
-
-  const cached = db
-    .prepare('SELECT endpoint_key, payload_json, fetched_at, expires_at FROM api_cache WHERE endpoint_key = ?')
-    .get(key) as CacheRow | undefined;
+  const cached = readCachedRow(key);
 
   if (cached) {
     const expiresMs = Date.parse(cached.expires_at);
@@ -194,12 +232,7 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
 
   const { token, reason } = readStoredToken();
   if (!token) {
-    return buildFallbackResult<T>(
-      key,
-      cfg.endpoint,
-      cached,
-      reason || 'Token tidak tersedia.'
-    );
+    return buildFallbackResult<T>(key, cfg.endpoint, cached, reason || 'Token tidak tersedia.');
   }
 
   try {
@@ -237,9 +270,7 @@ async function fetchWithCache<T>(key: EndpointKey): Promise<CachedResult<T>> {
     const fetchedAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + cfg.ttlMs).toISOString();
 
-    db.prepare(
-      'INSERT OR REPLACE INTO api_cache (endpoint_key, payload_json, fetched_at, expires_at) VALUES (?, ?, ?, ?)'
-    ).run(key, JSON.stringify(cleaned), fetchedAt, expiresAt);
+    writeCachedRow(key, JSON.stringify(cleaned), fetchedAt, expiresAt);
 
     return {
       data: cleaned,
@@ -301,4 +332,3 @@ export async function getMagmaSnapshot(): Promise<MagmaSnapshot> {
     anyStale: allMetas.some((m) => m.stale),
   };
 }
-

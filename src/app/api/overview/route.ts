@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveSession } from '@/lib/auth';
 import { buildEvaluatedCorridors } from '@/lib/corridors';
+import { isSqliteEnabled } from '@/lib/db';
 import { getMagmaSnapshot } from '@/lib/magma-client';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,7 @@ export async function GET(request: NextRequest) {
       source: 'MAGMA Indonesia, PVMBG',
       disclaimer:
         'KawalJalur bukan kanal peringatan resmi PVMBG dan tidak memprediksi bencana. Label segmen adalah klasifikasi internal aplikasi.',
+      storageMode: isSqliteEnabled() ? 'sqlite' : 'localStorage',
       serverTime: new Date().toISOString(),
       zoneUpdatedAt,
       samplingStats,
@@ -43,4 +45,3 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
-

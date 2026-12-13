@@ -53,10 +53,12 @@ function SourceFooter({
   publishedAt,
   fetchedAt,
   sourceUrl,
+  isStale,
 }: {
   publishedAt?: string | null;
   fetchedAt?: string | null;
   sourceUrl?: string | null;
+  isStale?: boolean;
 }) {
   return (
     <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 space-y-1">
@@ -64,7 +66,14 @@ function SourceFooter({
         Sumber: MAGMA Indonesia, PVMBG. Bukan kanal peringatan resmi PVMBG.
       </div>
       <div>Waktu terbit: {publishedAt || 'tidak tersedia'}</div>
-      <div>Waktu pengambilan: {formatIsoToWib(fetchedAt)}</div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span>Waktu pengambilan: {formatIsoToWib(fetchedAt)}</span>
+        {isStale && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-300">
+            Bukan data terkini
+          </span>
+        )}
+      </div>
       {sourceUrl && (
         <div>
           <a
@@ -289,6 +298,7 @@ export function DetailPanel({ detail, metas, onClose }: DetailPanelProps) {
               <SourceFooter
                 publishedAt={seg.zoneFetchedAt ? formatIsoToWib(seg.zoneFetchedAt) : 'tidak tersedia'}
                 fetchedAt={metas.volcano_list.fetchedAt || seg.zoneFetchedAt}
+                isStale={metas.volcano_list.stale || metas.volcano_list.expired}
                 sourceUrl="https://magma.esdm.go.id/"
               />
             </>
@@ -365,6 +375,12 @@ export function DetailPanel({ detail, metas, onClose }: DetailPanelProps) {
               <SourceFooter
                 publishedAt={lt?.tanggal || v.since?.date || 'tidak tersedia'}
                 fetchedAt={metas.volcano_var.fetchedAt || metas.volcano_list.fetchedAt}
+                isStale={
+                  metas.volcano_var.stale ||
+                  metas.volcano_var.expired ||
+                  metas.volcano_list.stale ||
+                  metas.volcano_list.expired
+                }
                 sourceUrl={vr?.share?.url || 'https://magma.esdm.go.id/v1/gunung-api/tingkat-aktivitas'}
               />
             </>
@@ -437,6 +453,7 @@ export function DetailPanel({ detail, metas, onClose }: DetailPanelProps) {
               <SourceFooter
                 publishedAt={`${eq.local_datetime || eq.date || 'tidak tersedia'} ${eq.time_zone || ''}`}
                 fetchedAt={metas.earthquake.fetchedAt}
+                isStale={metas.earthquake.stale || metas.earthquake.expired}
                 sourceUrl={eq.share?.url || 'https://vsi.esdm.go.id/kajian-kejadian'}
               />
             </>
@@ -483,6 +500,7 @@ export function DetailPanel({ detail, metas, onClose }: DetailPanelProps) {
               <SourceFooter
                 publishedAt={`${gm.local_datetime || 'tidak tersedia'} ${gm.time_zone || ''}`}
                 fetchedAt={metas.ground_movement.fetchedAt}
+                isStale={metas.ground_movement.stale || metas.ground_movement.expired}
                 sourceUrl={gm.share?.url || 'https://vsi.esdm.go.id/tanggapan-kejadian'}
               />
             </>

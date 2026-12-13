@@ -1,17 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import { getServerEnv } from './env';
 
-let dbInstance: DatabaseSync | null = null;
+let dbInstance: DatabaseSyncType | null = null;
 
-export function getDb(): DatabaseSync {
+export function isSqliteEnabled(): boolean {
+  return !getServerEnv().isVercel;
+}
+
+export function getDb(): DatabaseSyncType {
+  if (!isSqliteEnabled()) {
+    throw new Error('SQLite dinonaktifkan di lingkungan serverless Vercel.');
+  }
+
   if (dbInstance) return dbInstance;
 
   const { sqliteDbPath } = getServerEnv();
   const dir = path.dirname(sqliteDbPath);
   fs.mkdirSync(dir, { recursive: true });
 
+  // Dynamic require agar bundler Vercel tidak memuat node:sqlite
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
   const db = new DatabaseSync(sqliteDbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -59,4 +70,3 @@ export function getDb(): DatabaseSync {
   dbInstance = db;
   return dbInstance;
 }
-

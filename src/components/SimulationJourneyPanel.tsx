@@ -21,6 +21,7 @@ import {
   formatKmRange,
   formatRouteText,
 } from '@/lib/format';
+import { saveLocalDecision, saveLocalShipment } from '@/lib/local-store';
 import type {
   DecisionAction,
   DecisionLogRecord,
@@ -32,6 +33,7 @@ import type {
 export type SimCargoOption = 'Pangan' | 'Obat' | 'Bantuan';
 
 interface SimulationJourneyPanelProps {
+  storageMode: 'sqlite' | 'localStorage';
   routes: EvaluatedRoute[];
   selectedCorridorId: string;
   selectedRoute: EvaluatedRoute | null;
@@ -74,6 +76,7 @@ const CORRIDOR_BUTTONS = [
 ];
 
 export function SimulationJourneyPanel({
+  storageMode,
   routes,
   selectedCorridorId,
   selectedRoute,
@@ -144,10 +147,16 @@ export function SimulationJourneyPanel({
           notes: `Dibuat dari Simulasi Perjalanan (KM ${km.toFixed(1)}/${selectedRoute.distanceKm.toFixed(1)} km)`,
         }),
       });
-      const shpData = (await shpRes.json()) as { shipment?: { id: string }; error?: string };
+      const shpData = (await shpRes.json()) as {
+        shipment?: import('@/lib/types').ShipmentRecord;
+        error?: string;
+      };
       if (!shpRes.ok || !shpData.shipment) {
         setFeedback({ type: 'err', text: shpData.error || 'Gagal membuat shipment.' });
         return;
+      }
+      if (storageMode === 'localStorage') {
+        saveLocalShipment(shpData.shipment);
       }
 
       const decRes = await fetch('/api/decisions', {
@@ -155,6 +164,7 @@ export function SimulationJourneyPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shipmentId: shpData.shipment.id,
+          corridorId: selectedRoute.corridorId,
           routeId: selectedRoute.routeId,
           action,
           reason: reason.trim(),
@@ -165,11 +175,17 @@ export function SimulationJourneyPanel({
         setFeedback({ type: 'err', text: decData.error || 'Gagal menyimpan keputusan.' });
         return;
       }
+      if (storageMode === 'localStorage') {
+        saveLocalDecision(decData.log);
+      }
 
       setSavedLog(decData.log);
       setFeedback({
         type: 'ok',
-        text: `Keputusan ${decData.log.id} tersimpan ke SQLite.`,
+        text:
+          storageMode === 'localStorage'
+            ? `Keputusan ${decData.log.id} tersimpan di perangkat ini.`
+            : `Keputusan ${decData.log.id} tersimpan ke SQLite.`,
       });
       await onDataUpdated();
     } catch {

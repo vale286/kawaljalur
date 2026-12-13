@@ -4,11 +4,13 @@ import path from 'node:path';
 interface EnvConfig {
   magmaAppId: string;
   magmaSecretKey: string;
+  magmaToken: string;
   demoUser: string;
   demoPassword: string;
   sessionSecret: string;
   sqliteDbPath: string;
   tokenPath: string;
+  isVercel: boolean;
 }
 
 let cachedEnv: EnvConfig | null = null;
@@ -54,6 +56,7 @@ export function getServerEnv(): EnvConfig {
   const magmaAppId = process.env.MAGMA_APP_ID || dotEnv.magma_app_id || dotEnv.app_id || '';
   const magmaSecretKey =
     process.env.MAGMA_SECRET_KEY || dotEnv.magma_secret_key || dotEnv.secret_key || dotEnv.app_secret || '';
+  const magmaToken = process.env.MAGMA_TOKEN || dotEnv.magma_token || '';
   const demoUser = process.env.DEMO_DISPATCHER_USER || dotEnv.demo_dispatcher_user || '';
   const demoPassword = process.env.DEMO_DISPATCHER_PASSWORD || dotEnv.demo_dispatcher_password || '';
   const sessionSecret = process.env.SESSION_SECRET || dotEnv.session_secret || '';
@@ -61,15 +64,20 @@ export function getServerEnv(): EnvConfig {
     process.env.SQLITE_DB_PATH || dotEnv.sqlite_db_path || path.join(root, 'data', 'kawaljalur.db');
   const tokenPath =
     process.env.MAGMA_TOKEN_PATH || dotEnv.magma_token_path || path.join(root, 'token.json');
+  const isVercel = Boolean(
+    process.env.VERCEL || process.env.VERCEL_ENV || process.env.DISABLE_SQLITE === '1'
+  );
 
   cachedEnv = {
     magmaAppId,
     magmaSecretKey,
+    magmaToken,
     demoUser,
     demoPassword,
     sessionSecret,
     sqliteDbPath,
     tokenPath,
+    isVercel,
   };
 
   return cachedEnv;

@@ -12,6 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { ACTION_LABEL, RISK_META, formatIsoToWib, formatRouteText } from '@/lib/format';
+import {
+  downloadDecisionsCsv,
+  saveLocalDecision,
+  saveLocalShipment,
+} from '@/lib/local-store';
 import type {
   DecisionAction,
   DecisionLogRecord,
@@ -22,6 +27,7 @@ import { ModalPortal } from './ModalPortal';
 
 interface DispatchModalProps {
   open: boolean;
+  storageMode: 'sqlite' | 'localStorage';
   username: string | null;
   routes: EvaluatedRoute[];
   selectedRouteId: string;
@@ -34,6 +40,7 @@ interface DispatchModalProps {
 
 export function DispatchModal({
   open,
+  storageMode,
   username,
   routes,
   selectedRouteId,
@@ -101,11 +108,20 @@ export function DispatchModal({
       if (!res.ok || !data.shipment) {
         setFeedback({ type: 'err', text: data.error || 'Gagal membuat shipment.' });
       } else {
+        if (storageMode === 'localStorage') {
+          saveLocalShipment(data.shipment);
+        }
         setActiveShipmentId(data.shipment.id);
         setDecisionRouteId(data.shipment.routeId);
         setNotes('');
         await onDataUpdated();
-        setFeedback({ type: 'ok', text: `Shipment ${data.shipment.id} berhasil disimpan.` });
+        setFeedback({
+          type: 'ok',
+          text:
+            storageMode === 'localStorage'
+              ? `Shipment ${data.shipment.id} tersimpan di perangkat ini.`
+              : `Shipment ${data.shipment.id} berhasil disimpan.`,
+        });
       }
     } catch {
       setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
@@ -128,6 +144,7 @@ export function DispatchModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shipmentId: selectedShipment.id,
+          corridorId: selectedShipment.corridorId,
           routeId: decisionRouteId,
           action,
           reason,
@@ -137,9 +154,18 @@ export function DispatchModal({
       if (!res.ok || !data.log) {
         setFeedback({ type: 'err', text: data.error || 'Gagal menyimpan keputusan.' });
       } else {
+        if (storageMode === 'localStorage') {
+          saveLocalDecision(data.log);
+        }
         setReason('');
         await onDataUpdated();
-        setFeedback({ type: 'ok', text: `Keputusan ${data.log.id} tersimpan di SQLite.` });
+        setFeedback({
+          type: 'ok',
+          text:
+            storageMode === 'localStorage'
+              ? `Keputusan ${data.log.id} tersimpan di perangkat ini.`
+              : `Keputusan ${data.log.id} tersimpan di SQLite.`,
+        });
       }
     } catch {
       setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
@@ -440,16 +466,29 @@ export function DispatchModal({
                   Log Keputusan Tersimpan ({logs.length})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Disimpan di SQLite server sehingga tetap tersedia setelah server restart.
+                  {storageMode === 'localStorage'
+                    ? 'Data shipment dan log tersimpan di perangkat ini (localStorage browser).'
+                    : 'Disimpan di SQLite server sehingga tetap tersedia setelah server restart.'}
                 </p>
               </div>
-              <a
-                href="/api/decisions?format=csv"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 transition"
-              >
-                <Download className="h-3.5 w-3.5 text-[#1E88E5]" />
-                Unduh CSV
-              </a>
+              {storageMode === 'localStorage' ? (
+                <button
+                  type="button"
+                  onClick={() => downloadDecisionsCsv(logs)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#1E88E5]" />
+                  Unduh CSV
+                </button>
+              ) : (
+                <a
+                  href="/api/decisions?format=csv"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 transition"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#1E88E5]" />
+                  Unduh CSV
+                </a>
+              )}
             </div>
 
             {logs.length === 0 ? (
